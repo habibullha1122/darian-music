@@ -842,6 +842,8 @@ def ensure_ytdlp(update=False):
             return yt_dlp
     except ImportError:
         pass
+    if not sys.executable:
+        raise ConvertError("در نسخه‌ی APK به‌روزرسانی yt-dlp با نصب نسخه‌ی جدید برنامه انجام می‌شود")
     print("[نصب] yt-dlp ...")
     try:
         subprocess.run([sys.executable, "-m", "pip", "install", "-U", "yt-dlp"], capture_output=True,
@@ -860,9 +862,10 @@ def ensure_ytdlp(update=False):
 
 def _clean_err(msg):
     msg = re.sub(r"\x1b\[[0-9;]*m", "", str(msg)).replace("ERROR: ", "").strip()
+    msg = re.split(r";?\s*please report this issue", msg)[0].strip()
     low = msg.lower()
     hint = ""
-    if "sign in" in low or "confirm you" in low or "bot" in low:
+    if "sign in to confirm" in low or "not a bot" in low:
         hint = " (سایت درخواست ورود یا تأیید ربات نبودن داده است)"
     elif "javascript" in low or "js runtime" in low or "challenge" in low or "n_sig" in low:
         hint = " (این سایت به اجزای جدید نیاز دارد؛ دکمه‌ی «به‌روزرسانی yt-dlp» را بزنید)"
@@ -870,13 +873,18 @@ def _clean_err(msg):
         hint = " (لینک پشتیبانی نمی‌شود)"
     elif "urlopen" in low or "resolve" in low or "timed out" in low or "network" in low:
         hint = " (اینترنت را بررسی کنید)"
-    return msg[:220] + hint
+    return msg[:600] + hint
 
 
 def download_url(job):
     spec = job["dl"]
     kind, url, playlist = spec["kind"], spec["url"], spec.get("pl")
-    yt = ensure_ytdlp()
+    try:
+        yt = ensure_ytdlp()
+    except ConvertError:
+        raise
+    except Exception as exc:
+        raise ConvertError("[%s] بارگذاری yt-dlp ممکن نشد: %s" % (type(exc).__name__, exc))
     out = dl_dir(kind)
     done_files = []
 
@@ -915,7 +923,7 @@ def download_url(job):
             last = exc
             job["pct"] = 0
     if last is not None:
-        raise ConvertError(_clean_err(last))
+        raise ConvertError("[%s] %s" % (type(last).__name__, _clean_err(last) or repr(last)))
     if not done_files:
         raise ConvertError("فایلی دانلود نشد")
     final = []
@@ -991,7 +999,14 @@ def _work():
                 out = convert_video(job["src"], prog, job.get("opts"))
             job.update(state="done", pct=100, out=os.path.basename(out))
         except Exception as exc:
-            job.update(state="error", msg=str(exc))
+            import traceback
+            tb = traceback.format_exc()
+            try:
+                with open(os.path.join(DATA, "last_error.txt"), "w", encoding="utf-8") as _f:
+                    _f.write(tb)
+            except OSError:
+                pass
+            job.update(state="error", msg=(str(exc) or repr(exc)) + ("" if isinstance(exc, ConvertError) else " | " + tb.strip().splitlines()[-1][:300]))
         if JQ.empty():
             try:
                 _ensure_folder_and_scan()
@@ -2100,7 +2115,7 @@ function convHTML(){
   <div class="note">با ابزار متن‌باز yt-dlp انجام می‌شود (بار اول نصب می‌شود و اینترنت لازم است). فقط محتوایی را دانلود کنید که اجازه‌ی دانلودش را دارید؛ مسئولیت آن با شماست. صدا در Music/DARIAN Downloads و ویدیو در Movies/DARIAN Downloads ذخیره می‌شود. اگر یک سایت کار نکرد، ابتدا «به‌روزرسانی yt-dlp» را بزنید.</div></div>
   <h3>تبدیل ویدیو به موزیک</h3>`;
   const recent=jobs.slice().reverse().slice(0,6);
-  if(recent.length)h+=recent.map(j=>`<div class="dir"><div class="meta"><div class="t">${esc(j.name)}</div><div class="s" style="${j.state==='error'?'color:var(--danger)':''}">${esc(jobText(j))}</div></div></div>`).join('')+'<div class="note">فایل‌های تبدیل‌شده در پوشه‌ی «DARIAN Converted» داخل Music ذخیره و به کتابخانه اضافه می‌شوند.</div>';
+  if(recent.length)h+=recent.map(j=>`<div class="dir"><div class="meta"><div class="t">${esc(j.name)}</div><div class="s" style="${j.state==='error'?'color:var(--danger);white-space:normal;overflow:visible;text-overflow:clip;word-break:break-word;user-select:text':''}">${esc(jobText(j))}</div></div></div>`).join('')+'<div class="note">فایل‌های تبدیل‌شده در پوشه‌ی «DARIAN Converted» داخل Music ذخیره و به کتابخانه اضافه می‌شوند.</div>';
   h+=`<h3>گزینه‌ها</h3><div class="card">
   <div class="fld"><label>قالب خروجی</label><select id="cvFmt">
     <option value="auto"${cvOpt.fmt==='auto'?' selected':''}>خودکار (بدون افت کیفیت)</option>
