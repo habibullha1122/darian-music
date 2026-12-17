@@ -895,11 +895,27 @@ def download_url(job):
     opts = {"outtmpl": os.path.join(out, "%(title).120B.%(ext)s"), "noplaylist": not playlist, "playlistend": 50,
             "quiet": True, "no_warnings": True, "noprogress": True, "progress_hooks": [hook], "format": fmt,
             "socket_timeout": 25, "retries": 3, "windowsfilenames": True}
-    try:
-        with yt.YoutubeDL(opts) as ydl:
-            ydl.download([url])
-    except Exception as exc:
-        raise ConvertError(_clean_err(exc))
+    # YouTube now needs a JS runtime for the default clients (not available on Android), so try
+    # clients that work without it first, then fall back to yt-dlp defaults.
+    is_yt = any(h in url for h in ("youtu.be", "youtube.com", "youtube-nocookie.com"))
+    attempts = ([{"youtube": {"player_client": ["android_vr"]}}, None,
+                 {"youtube": {"player_client": ["tv_simply", "ios", "mweb"]}}] if is_yt else [None])
+    last = None
+    for ea in attempts:
+        o = dict(opts)
+        if ea:
+            o["extractor_args"] = ea
+        del done_files[:]
+        try:
+            with yt.YoutubeDL(o) as ydl:
+                ydl.download([url])
+            last = None
+            break
+        except Exception as exc:
+            last = exc
+            job["pct"] = 0
+    if last is not None:
+        raise ConvertError(_clean_err(last))
     if not done_files:
         raise ConvertError("فایلی دانلود نشد")
     final = []
@@ -1481,6 +1497,14 @@ body:not(.playing) .cover{transform:none}
 .mood .pbar{height:5px;border-radius:5px;background:var(--panel2);overflow:hidden;margin-top:10px;display:none}
 .mood .pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--dyn),var(--dyn2));transition:width .3s}
 .mood.run .pbar{display:block}
+
+.lite *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.lite .aur{display:none!important}
+.lite body::before{display:none}
+.lite #fBg{filter:none!important;opacity:.25}
+.lite *{text-shadow:none!important}
+.lite #main.anim .row,.lite #main.anim .hc,.lite #main.anim .card,.lite #main.anim .hero,.lite #main.anim .sect{animation:none!important}
+.lite .disc{animation-duration:60s}
 </style>
 </head>
 <body>
@@ -1642,7 +1666,7 @@ let theme=store.get('theme','auto'),fz=store.get('fz',1),xfade=store.get('xf',0)
 let eq=store.get('eq',{on:false,pre:0,bands:Array(10).fill(0),preset:'flat'});
 let vol=store.get('vol',1);
 let mood=store.get('mood',{}),moodV=store.get('moodv',50),moodSt={run:false,done:0,total:0,stop:false};
-let gq=store.get('gq',(navigator.hardwareConcurrency||8)<=4?'mid':'high'),hap=store.get('hap',true);
+let gq=store.get('gq',window.DarianBridge?'low':((navigator.hardwareConcurrency||8)<=4?'mid':'high')),hap=store.get('hap',true);
 let dynCss='#f6bb4b',muteCss='#98a0b3';
 let fx=Object.assign({preset:'none',speed:1,keep:true,rev:0,d8:false,d8s:8,kar:false,irt:'hall',viz:true},store.get('fx',{}));
 if(vol>1||vol<0)vol=1;
@@ -1952,7 +1976,7 @@ function fxSheet(){
   ${sw(fx.viz,'fxViz','نمایشگر طیف صدا')}
   <div class="note">نایت‌کور و اسلود با کم و زیاد شدن سرعت، زیر و بمی را هم تغییر می‌دهند. ۸D را با هدفون گوش کنید. کارائوکه روی آهنگ‌هایی که خواننده‌شان وسط میکس است بهتر کار می‌کند.</div>`)}
 let vraf=0,vdata=null,vacc='#f6bb4b';
-let GL=null,parts=[],beatAvg=0,lastBeat=0,bassS=0,lastT=0;
+let vfs=0,GL=null,parts=[],beatAvg=0,lastBeat=0,bassS=0,lastT=0;
 function initGL(){
   if(GL!==null)return GL;
   try{const c=$('#gl'),gl=c.getContext('webgl',{antialias:false,alpha:false,powerPreference:'low-power'});if(!gl)throw 0;
@@ -1983,13 +2007,14 @@ function glFrame(t,bass){
   if(G.c.width!==w||G.c.height!==hh){G.c.width=w;G.c.height=hh;G.gl.viewport(0,0,w,hh)}
   for(let k=0;k<2;k++)for(let i=0;i<3;i++)GLC.c[k][i]+=(GLC.t[k][i]-GLC.c[k][i])*.05;
   const gl=G.gl;gl.uniform2f(G.u.r,w,hh);gl.uniform1f(G.u.t,t);gl.uniform1f(G.u.b,bass);gl.uniform3fv(G.u.c1,GLC.c[0]);gl.uniform3fv(G.u.c2,GLC.c[1]);gl.drawArrays(gl.TRIANGLES,0,3)}
-function applyGQ(){const f=$('#full');if(!f)return;const light=document.documentElement.dataset.theme==='light';
+function applyGQ(){const f=$('#full');if(!f)return;document.body.classList.toggle('lite',gq==='low');const light=document.documentElement.dataset.theme==='light';
   f.classList.toggle('gl',gq==='high'&&!light&&initGL()!==false);['high','mid','low'].forEach(x=>f.classList.toggle('gq-'+x,gq===x))}
 function vizLoop(){
   cancelAnimationFrame(vraf);const c=$('#viz');if(!c)return;
   if(!$('#full').classList.contains('show')||document.hidden)return;
   const dpr=Math.min(2,window.devicePixelRatio||1),w=c.clientWidth;if(!w)return;if(c.width!==Math.round(w*dpr)){c.width=c.height=Math.round(w*dpr)}
   const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,w);
+  if(gq!=='high'&&(vfs^=1)){vraf=requestAnimationFrame(vizLoop);return}
   const playing=!au().paused;let d=null;
   if(fx.viz&&ac&&N.an){vdata=vdata||new Uint8Array(N.an.frequencyBinCount);N.an.getByteFrequencyData(vdata);d=vdata}
   const cx=w/2,r0=w*.34+9,maxL=w*.5-r0-3,n=gq==='low'?56:84,t=performance.now()/1000,dt=Math.min(.05,t-(lastT||t));lastT=t;
