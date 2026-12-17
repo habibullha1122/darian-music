@@ -1763,7 +1763,12 @@ function updateUI(){
   $('#bShuf').classList.toggle('on',shuffle);$('#bRep').classList.toggle('on',repeat>0);$('#bRep').innerHTML=ic(repeat===2?'repeat1':'repeat',22);
   $('#bLyr').classList.toggle('on',lyrOn);$('#bSleep').classList.toggle('on',!!sleepEnd);$('#bEq').classList.toggle('on',eq.on);$('#bFx').classList.toggle('on',fx.preset!=='none'||fx.speed!==1||fx.rev>0||fx.d8||fx.kar||fx.viz);$('#fFx').textContent=fxLabel();
   document.querySelectorAll('.row[data-i]').forEach(r=>{const l=LISTS[r.dataset.c],tr=l&&l[r.dataset.i];r.classList.toggle('cur',!!tr&&tr.id===queue[qi])});
-  wakeSync()}
+  wakeSync();nativeSync()}
+function nativeSync(){const B=window.DarianBridge;if(!B)return;const t=BY[queue[qi]],a=au();if(!t)return;
+  try{B.update(t.title||'',t.artist||'',!a.paused&&!!a.src,Math.round((a.currentTime||0)*1000),Math.round((isFinite(a.duration)?a.duration:0)*1000))}catch(e){}}
+window.__cmd=c=>{const a=au();if(c==='play'){if(a.paused)toggle()}else if(c==='pause'){if(!a.paused)a.pause()}else if(c==='toggle')toggle();
+  else if(c==='next')next(false);else if(c==='prev')prev();else if(c.indexOf('seek:')===0){a.currentTime=(+c.slice(5))/1000}};
+E.forEach(e=>{e.addEventListener('seeked',()=>{if(e===au())nativeSync()});e.addEventListener('loadedmetadata',()=>{if(e===au())nativeSync()})});
 function media(t){
   if(!('mediaSession' in navigator)||!t)return;
   try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,album:t.album,artwork:[{src:coverUrl(t.id),sizes:'512x512'}]});

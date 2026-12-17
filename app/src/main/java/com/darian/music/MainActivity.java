@@ -11,6 +11,7 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -24,6 +25,7 @@ import com.chaquo.python.android.AndroidPlatform;
 
 public class MainActivity extends Activity {
     static final String URL = "http://127.0.0.1:8765/";
+    static MainActivity inst;
     private WebView web;
     private boolean started = false, pendingPerm = false;
     private int resumes = 0;
@@ -31,6 +33,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        inst = this;
         web = new WebView(this);
         web.setBackgroundColor(0xFF090B10);
         setContentView(web);
@@ -39,6 +42,11 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void update(String t, String a, boolean playing, long pos, long dur) {
+                KeepAliveService.setState(t, a, playing, pos, dur);
+            }
+        }, "DarianBridge");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
@@ -75,6 +83,13 @@ public class MainActivity extends Activity {
                         Manifest.permission.WRITE_EXTERNAL_STORAGE}, 2);
             }
         }
+    }
+
+    /** Run a player command (play/pause/toggle/next/prev/seek:ms) inside the web UI. */
+    static void cmd(final String c) {
+        final MainActivity a = inst;
+        if (a == null || a.web == null) return;
+        a.web.post(() -> a.web.evaluateJavascript("window.__cmd&&window.__cmd('" + c.replace("'", "") + "')", null));
     }
 
     private boolean hasStorage() {
