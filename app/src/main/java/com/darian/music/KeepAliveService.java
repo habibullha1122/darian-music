@@ -7,7 +7,6 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.graphics.drawable.Icon;
-import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -25,14 +24,6 @@ public class KeepAliveService extends Service {
     static volatile KeepAliveService inst;
     private final Handler h = new Handler(Looper.getMainLooper());
     private MediaSession session;
-    private boolean hasFocus = false;
-    private final AudioManager.OnAudioFocusChangeListener focusL = change -> {
-        // another app (e.g. Chrome video) started playing: pause ours instead of fighting for the media buttons
-        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            hasFocus = false;
-            MainActivity.cmd("pause");
-        }
-    };
 
     static void setState(String t, String a, boolean p, long ps, long d) {
         title = t; artist = a; playing = p; pos = ps; dur = d;
@@ -98,14 +89,6 @@ public class KeepAliveService extends Service {
 
     private void refresh() {
         if (session == null) return;
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (playing && !hasFocus) {
-            hasFocus = am.requestAudioFocus(focusL, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
-                    == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-        } else if (!playing && hasFocus) {
-            am.abandonAudioFocus(focusL);
-            hasFocus = false;
-        }
         // only claim media buttons while actually playing, so other apps' media (Chrome, YouTube...) keep theirs
         session.setActive(playing);
         MediaMetadata.Builder mb = new MediaMetadata.Builder()
